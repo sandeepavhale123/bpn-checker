@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HeartRate">
+<meta name="theme-color" content="#dc3232">
+<link rel="manifest" href="./manifest.json">
+<title>Heart Rate Detector</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: #0f0f0f; color: #fff;
+  min-height: 100vh; display: flex;
+  align-items: flex-start; justify-content: center;
+  padding: 1.2rem 1rem 2rem;
+}
+.container { width: 100%; max-width: 440px; }
+h1 { font-size: 20px; font-weight: 500; text-align: center; margin-bottom: 3px; }
+.subtitle { font-size: 12px; color: #666; text-align: center; margin-bottom: 1rem; }
+.camera-box {
+  position: relative; border-radius: 16px; overflow: hidden;
+  background: #000; aspect-ratio: 1; margin-bottom: 10px;
+  border: 1px solid #2a2a2a;
+}
+#video { width: 100%; height: 100%; object-fit: cover; display: block; }
+#canvas { display: none; }
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; background: rgba(0,0,0,0.45);
+}
+.bpm-number { font-size: 80px; font-weight: 200; color: #fff; line-height: 1; letter-spacing: -3px; }
+.bpm-label { font-size: 13px; color: rgba(255,255,255,0.45); margin-top: 4px; letter-spacing: 4px; }
+.status-msg { font-size: 11px; color: rgba(255,255,255,0.4); margin-top: 14px; text-align: center; padding: 0 1rem; line-height: 1.5; }
+.pulse-ring {
+  display: none; position: absolute; inset: 0; border-radius: 16px;
+  border: 3px solid rgba(220,50,50,0.9);
+  animation: pulse-border 0.65s ease-out infinite; pointer-events: none;
+}
+@keyframes pulse-border { 0%{opacity:1;transform:scale(1)} 100%{opacity:0;transform:scale(1.025)} }
+.timer-wrap { margin-bottom: 10px; }
+.timer-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.timer-label { font-size: 11px; color: #555; }
+.timer-val { font-size: 11px; color: #777; font-variant-numeric: tabular-nums; }
+.timer-track { height: 4px; background: #1e1e1e; border-radius: 2px; overflow: hidden; }
+.timer-fill { height: 100%; background: #dc3232; border-radius: 2px; width: 0%; transition: width 0.5s linear; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-bottom: 10px; }
+.stat-card { background: #1a1a1a; border: 1px solid #252525; border-radius: 10px; padding: 10px 6px; text-align: center; }
+.stat-label { font-size: 10px; color: #555; margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.5px; }
+.stat-value { font-size: 18px; font-weight: 500; color: #fff; }
+.waveform-box { background: #1a1a1a; border: 1px solid #252525; border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; height: 65px; }
+#waveform { width: 100%; height: 100%; display: block; }
+.torch-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.torch-btn {
+  flex: 1; padding: 10px; font-size: 13px; font-weight: 500;
+  border-radius: 10px; border: 1px solid #2a2a2a; cursor: pointer;
+  background: #1a1a1a; color: #777; transition: all 0.15s;
+}
+.torch-btn.on { background: #2e2600; color: #ffcc44; border-color: #554400; }
+.torch-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.duration-select {
+  flex: 1; padding: 10px; font-size: 13px;
+  border-radius: 10px; border: 1px solid #2a2a2a;
+  background: #1a1a1a; color: #aaa; cursor: pointer; outline: none;
+}
+.duration-select option { background: #1a1a1a; }
+.buttons { display: flex; gap: 8px; margin-bottom: 10px; }
+button.main-btn {
+  flex: 1; padding: 13px; font-size: 14px; font-weight: 500;
+  border-radius: 10px; border: 1px solid #2a2a2a; cursor: pointer; transition: all 0.15s;
+}
+#start-btn { background: #dc3232; color: #fff; border-color: #dc3232; }
+#start-btn:hover:not(:disabled) { background: #c02828; }
+#stop-btn { background: #1a1a1a; color: #777; }
+#stop-btn:hover:not(:disabled) { background: #222; color: #fff; }
+button:disabled { opacity: 0.35; cursor: not-allowed; }
+.debug-box {
+  background: #111; border: 1px solid #1e1e1e; border-radius: 8px;
+  padding: 8px 12px; font-size: 11px; color: #444;
+  font-family: monospace; margin-bottom: 10px;
+}
+.report { display: none; background: #141414; border: 1px solid #252525; border-radius: 14px; padding: 16px; margin-top: 4px; }
+.report-title { font-size: 15px; font-weight: 500; color: #ccc; margin-bottom: 14px; }
+.report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+.report-card { background: #1c1c1c; border-radius: 10px; padding: 10px 12px; }
+.report-card .lbl { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+.report-card .val { font-size: 24px; font-weight: 400; }
+.report-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #1e1e1e; font-size: 12px; }
+.report-row .key { color: #555; }
+.report-row .v { color: #999; font-variant-numeric: tabular-nums; }
+.zone-bar-wrap { margin-top: 14px; }
+.zone-title { font-size: 10px; color: #555; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+.zone-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin-bottom: 6px; background: #1e1e1e; }
+.zone-seg { height: 100%; border-radius: 2px; }
+.zone-labels { display: flex; justify-content: space-between; font-size: 10px; color: #444; }
+.report-tip { font-size: 11px; color: #444; line-height: 1.7; margin-top: 12px; padding-top: 12px; border-top: 1px solid #1e1e1e; }
+</style>
+</head>
+<body>
+<div id="install-bar" style="display:none; position:fixed; bottom:0; left:0; right:0; background:#1a1a1a; border-top:1px solid #333; padding:12px 16px; align-items:center; justify-content:space-between; z-index:999; gap:10px;">
+  <div style="font-size:13px; color:#ccc;">♥ Install Heart Rate App</div>
+  <button onclick="installApp()" style="background:#dc3232; color:#fff; border:none; padding:8px 16px; border-radius:8px; font-size:13px; cursor:pointer;">Install</button>
+  <button onclick="document.getElementById('install-bar').style.display='none'" style="background:none; border:none; color:#666; font-size:18px; cursor:pointer; padding:0 4px;">✕</button>
+</div>
+<div class="container">
+  <h1>&#9829; Heart Rate Detector</h1>
+  <p class="subtitle" id="subtitle">Opens rear camera automatically on mobile</p>
+
+  <div class="camera-box">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas" width="100" height="100"></canvas>
+    <div class="overlay">
+      <div class="bpm-number" id="bpm-display">--</div>
+      <div class="bpm-label">BPM</div>
+      <div class="status-msg" id="status-msg">Choose duration and tap Start</div>
+    </div>
+    <div class="pulse-ring" id="pulse-ring"></div>
+  </div>
+
+  <div class="timer-wrap">
+    <div class="timer-row">
+      <span class="timer-label">Measurement progress</span>
+      <span class="timer-val" id="timer-val">0s / --</span>
+    </div>
+    <div class="timer-track"><div class="timer-fill" id="timer-fill"></div></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card"><div class="stat-label">Min</div><div class="stat-value" id="min-bpm">--</div></div>
+    <div class="stat-card"><div class="stat-label">Current</div><div class="stat-value" id="cur-bpm">--</div></div>
+    <div class="stat-card"><div class="stat-label">Max</div><div class="stat-value" id="max-bpm">--</div></div>
+    <div class="stat-card"><div class="stat-label">Avg</div><div class="stat-value" id="avg-bpm">--</div></div>
+  </div>
+
+  <div class="waveform-box"><canvas id="waveform"></canvas></div>
+
+  <div class="torch-row">
+    <button class="torch-btn" id="torch-btn" onclick="toggleTorch()" disabled>&#128294; Torch: OFF</button>
+    <select class="duration-select" id="duration-select">
+      <option value="15">Auto-stop: 15s</option>
+      <option value="30" selected>Auto-stop: 30s</option>
+      <option value="60">Auto-stop: 60s</option>
+      <option value="0">No auto-stop</option>
+    </select>
+  </div>
+
+  <div class="buttons">
+    <button class="main-btn" id="start-btn" onclick="startMeasurement()">&#9654; Start</button>
+    <button class="main-btn" id="stop-btn" onclick="stopMeasurement(true)" disabled>&#9632; Stop &amp; Report</button>
+  </div>
+
+  <div class="debug-box" id="debug-box">R: -- &nbsp; G: -- &nbsp; B: -- &nbsp;|&nbsp; R/G: -- &nbsp;|&nbsp; Camera: --</div>
+
+  <div class="report" id="report">
+    <div class="report-title">&#128200; Measurement Report</div>
+    <div class="report-grid">
+      <div class="report-card"><div class="lbl">Average BPM</div><div class="val" id="r-avg" style="color:#44cc77">--</div></div>
+      <div class="report-card"><div class="lbl">Heart Zone</div><div class="val" id="r-zone" style="color:#44cc77">--</div></div>
+      <div class="report-card"><div class="lbl">Lowest BPM</div><div class="val" id="r-min" style="color:#4488ff">--</div></div>
+      <div class="report-card"><div class="lbl">Highest BPM</div><div class="val" id="r-max" style="color:#dc4444">--</div></div>
+    </div>
+    <div class="report-row"><span class="key">BPM Range (High - Low)</span><span class="v" id="r-range">--</span></div>
+    <div class="report-row"><span class="key">High / Low Ratio</span><span class="v" id="r-ratio">--</span></div>
+    <div class="report-row"><span class="key">Duration measured</span><span class="v" id="r-duration">--</span></div>
+    <div class="report-row"><span class="key">Stable readings collected</span><span class="v" id="r-readings">--</span></div>
+    <div class="zone-bar-wrap">
+      <div class="zone-title">BPM Zone Distribution</div>
+      <div class="zone-bar" id="zone-bar"></div>
+      <div class="zone-labels">
+        <span style="color:#4488ff">Rest &lt;60</span>
+        <span style="color:#44cc77">Normal 60–100</span>
+        <span style="color:#dc4444">High &gt;100</span>
+      </div>
+    </div>
+    <div class="report-tip" id="r-tip"></div>
+  </div>
+</div>
+
+<script>
+let stream = null, animFrame = null, measuring = false;
+let torchOn = false, torchTrack = null;
+let redValues = [], timestamps = [], waveData = [], bpmHistory = [];
+let minBpm = Infinity, maxBpm = 0, sumBpm = 0, bpmCount = 0;
+let startTime = 0, autoStopDuration = 30, timerInterval = null;
+const MAX_WAVE = 120;
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+const waveCanvas = document.getElementById('waveform');
+const wCtx = waveCanvas.getContext('2d');
+
+function resizeWave() {
+  waveCanvas.width = waveCanvas.offsetWidth * devicePixelRatio;
+  waveCanvas.height = waveCanvas.offsetHeight * devicePixelRatio;
+  wCtx.scale(devicePixelRatio, devicePixelRatio);
+}
+
+async function startMeasurement() {
+  try {
+    let cameraLabel = 'default';
+    torchOn = false;
+
+    // Step 1: try rear camera WITH torch baked into getUserMedia (most reliable on Android)
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { exact: 'environment' },
+          width: { ideal: 640 }, height: { ideal: 640 },
+          advanced: [{ torch: true }]
+        }
+      });
+      cameraLabel = 'rear'; torchOn = true;
+    } catch(e) {
+      // Step 2: rear camera without torch in constraints
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: 'environment' }, width: { ideal: 640 }, height: { ideal: 640 } }
+        });
+        cameraLabel = 'rear';
+      } catch(e2) {
+        // Step 3: any camera (desktop webcam fallback)
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 320 } }
+        });
+        cameraLabel = 'front/webcam';
+      }
+    }
+
+    video.srcObject = stream;
+    torchTrack = stream.getVideoTracks()[0];
+
+    // Wait for video stream to be ready
+    await new Promise(resolve => {
+      if (video.readyState >= 2) { resolve(); return; }
+      video.addEventListener('loadeddata', resolve, { once: true });
+      setTimeout(resolve, 1000);
+    });
+
+    // If torch wasn't set in getUserMedia, try applyConstraints now that stream is live
+    if (!torchOn && cameraLabel === 'rear') {
+      try {
+        await torchTrack.applyConstraints({ advanced: [{ torch: true }] });
+        torchOn = true;
+      } catch(e) {
+        try {
+          const caps = torchTrack.getCapabilities ? torchTrack.getCapabilities() : {};
+          if (caps.torch) {
+            await torchTrack.applyConstraints({ torch: true });
+            torchOn = true;
+          }
+        } catch(e2) {}
+      }
+    }
+
+    const torchBtn = document.getElementById('torch-btn');
+    if (torchOn) {
+      torchBtn.innerHTML = '&#128294; Torch: ON';
+      torchBtn.classList.add('on');
+    } else if (cameraLabel === 'rear') {
+      torchBtn.innerHTML = '&#128294; Torch: OFF (tap)';
+    } else {
+      torchBtn.innerHTML = '&#128294; No torch (webcam)';
+      torchBtn.disabled = true;
+    }
+    torchBtn.disabled = (cameraLabel !== 'rear');
+
+    autoStopDuration = parseInt(document.getElementById('duration-select').value);
+    measuring = true; startTime = Date.now();
+    redValues = []; timestamps = []; waveData = []; bpmHistory = [];
+    minBpm = Infinity; maxBpm = 0; sumBpm = 0; bpmCount = 0;
+
+    document.getElementById('start-btn').disabled = true;
+    document.getElementById('stop-btn').disabled = false;
+    document.getElementById('report').style.display = 'none';
+    document.getElementById('timer-fill').style.width = '0%';
+    resizeWave();
+    document.getElementById('status-msg').textContent = 'Cover the lens completely with your fingertip';
+    document.getElementById('bpm-display').textContent = '--';
+    document.getElementById('subtitle').textContent = cameraLabel === 'rear'
+      ? 'Rear camera — cover lens with fingertip'
+      : 'Webcam — cover lens with fingertip + bright light';
+    ['min-bpm','cur-bpm','max-bpm','avg-bpm'].forEach(id => document.getElementById(id).textContent = '--');
+    document.getElementById('pulse-ring').style.display = 'none';
+    document.getElementById('debug-box').innerHTML =
+      `R: -- &nbsp; G: -- &nbsp; B: -- &nbsp;|&nbsp; R/G: -- &nbsp;|&nbsp; Camera: <span style="color:#777">${cameraLabel}</span>`;
+
+    updateTimer();
+    timerInterval = setInterval(updateTimer, 500);
+    processFrame();
+  } catch(e) {
+    document.getElementById('status-msg').textContent = 'Camera access denied. Please allow camera permission.';
+  }
+}
+
+function updateTimer() {
+  if (!measuring) return;
+  const elapsed = Math.round((Date.now() - startTime) / 1000);
+  const dur = autoStopDuration;
+  document.getElementById('timer-val').textContent = dur > 0 ? `${elapsed}s / ${dur}s` : `${elapsed}s / ongoing`;
+  if (dur > 0) {
+    document.getElementById('timer-fill').style.width = Math.min((elapsed / dur) * 100, 100) + '%';
+    if (elapsed >= dur) stopMeasurement(true);
+  }
+}
+
+async function toggleTorch() {
+  if (!torchTrack) return;
+  const next = !torchOn;
+  const btn = document.getElementById('torch-btn');
+  btn.disabled = true;
+  btn.innerHTML = '&#128294; Torch: switching...';
+
+  let success = false;
+  // Method 1: applyConstraints advanced
+  try {
+    await torchTrack.applyConstraints({ advanced: [{ torch: next }] });
+    success = true;
+  } catch(e) {}
+  // Method 2: direct constraint
+  if (!success) {
+    try {
+      await torchTrack.applyConstraints({ torch: next });
+      success = true;
+    } catch(e) {}
+  }
+  // Method 3: restart stream with torch in getUserMedia (most reliable)
+  if (!success && next) {
+    try {
+      stream.getTracks().forEach(t => t.stop());
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { exact: 'environment' },
+          width: { ideal: 640 }, height: { ideal: 640 },
+          advanced: [{ torch: true }]
+        }
+      });
+      video.srcObject = stream;
+      torchTrack = stream.getVideoTracks()[0];
+      success = true;
+    } catch(e) {}
+  }
+
+  btn.disabled = false;
+  if (success) {
+    torchOn = next;
+    btn.innerHTML = torchOn ? '&#128294; Torch: ON' : '&#128294; Torch: OFF';
+    torchOn ? btn.classList.add('on') : btn.classList.remove('on');
+  } else {
+    btn.innerHTML = '&#128294; Torch: not supported';
+    btn.disabled = true;
+  }
+}
+
+function stopMeasurement(showReport) {
+  if (!measuring && !stream) return;
+  measuring = false;
+  clearInterval(timerInterval);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (animFrame) cancelAnimationFrame(animFrame);
+  document.getElementById('start-btn').disabled = false;
+  document.getElementById('stop-btn').disabled = true;
+  document.getElementById('torch-btn').disabled = true;
+  document.getElementById('torch-btn').classList.remove('on');
+  document.getElementById('pulse-ring').style.display = 'none';
+  document.getElementById('status-msg').textContent = 'Tap Start to measure again';
+  video.srcObject = null; torchTrack = null; torchOn = false;
+  document.getElementById('timer-fill').style.width = '100%';
+  if (showReport && bpmCount > 0) generateReport();
+}
+
+function processFrame() {
+  if (!measuring) return;
+  ctx.drawImage(video, 0, 0, 100, 100);
+  const data = ctx.getImageData(0, 0, 100, 100).data;
+  let r = 0, g = 0, b = 0;
+  for (let i = 0; i < data.length; i += 4) { r += data[i]; g += data[i+1]; b += data[i+2]; }
+  const px = data.length / 4;
+  r /= px; g /= px; b /= px;
+  const now = Date.now();
+  const ratio = (r / Math.max(g, 1)).toFixed(2);
+  const detected = r > 40 && r > g * 1.05;
+
+  document.getElementById('debug-box').innerHTML =
+    `R: <span style="color:#dc6060">${Math.round(r)}</span> &nbsp;` +
+    `G: <span style="color:#50b050">${Math.round(g)}</span> &nbsp;` +
+    `B: <span style="color:#5080cc">${Math.round(b)}</span> &nbsp;|&nbsp;` +
+    `R/G: <span style="color:${detected?'#44cc44':'#cc4444'}">${ratio}</span>`;
+
+  redValues.push(r); timestamps.push(now);
+  waveData.push(r);
+  if (waveData.length > MAX_WAVE) waveData.shift();
+  drawWave();
+
+  if (!detected) {
+    document.getElementById('status-msg').textContent =
+      `No finger (R=${Math.round(r)}, R/G=${ratio}) — cover lens${torchOn?'':' & enable Torch'}`;
+    document.getElementById('bpm-display').textContent = '--';
+    document.getElementById('pulse-ring').style.display = 'none';
+    redValues = []; timestamps = [];
+    animFrame = requestAnimationFrame(processFrame);
+    return;
+  }
+
+  while (timestamps.length > 0 && now - timestamps[0] > 5000) { redValues.shift(); timestamps.shift(); }
+
+  if (redValues.length > 30) {
+    const bpm = calculateBPM(redValues, timestamps);
+    if (bpm >= 40 && bpm <= 200) {
+      const rounded = Math.round(bpm);
+      document.getElementById('bpm-display').textContent = rounded;
+      document.getElementById('cur-bpm').textContent = rounded;
+      bpmHistory.push(rounded);
+      sumBpm += rounded; bpmCount++;
+      document.getElementById('avg-bpm').textContent = Math.round(sumBpm / bpmCount);
+      if (bpm < minBpm) { minBpm = bpm; document.getElementById('min-bpm').textContent = Math.round(minBpm); }
+      if (bpm > maxBpm) { maxBpm = bpm; document.getElementById('max-bpm').textContent = Math.round(maxBpm); }
+      document.getElementById('pulse-ring').style.display = 'block';
+      document.getElementById('status-msg').textContent =
+        bpmHistory.length < 8 ? 'Stabilizing... keep still' : 'Reading stable \u2713';
+    } else {
+      document.getElementById('status-msg').textContent = 'Stabilizing... keep still';
+    }
+  } else {
+    document.getElementById('status-msg').textContent = 'Collecting data... keep still';
+  }
+  animFrame = requestAnimationFrame(processFrame);
+}
+
+function calculateBPM(vals, times) {
+  const n = vals.length;
+  const mean = vals.reduce((a,b)=>a+b,0) / n;
+  const norm = vals.map(v => v - mean);
+  const peaks = [];
+  for (let i = 2; i < n-2; i++) {
+    if (norm[i]>norm[i-1] && norm[i]>norm[i-2] && norm[i]>norm[i+1] && norm[i]>norm[i+2] && norm[i]>0) {
+      if (peaks.length===0 || times[i]-times[peaks[peaks.length-1]]>350) peaks.push(i);
+    }
+  }
+  if (peaks.length < 2) return 0;
+  const intervals = [];
+  for (let i=1; i<peaks.length; i++) intervals.push(times[peaks[i]]-times[peaks[i-1]]);
+  return 60000 / (intervals.reduce((a,b)=>a+b,0) / intervals.length);
+}
+
+function drawWave() {
+  const w = waveCanvas.offsetWidth, h = waveCanvas.offsetHeight;
+  wCtx.clearRect(0, 0, w, h);
+  if (waveData.length < 2) return;
+  const minV = Math.min(...waveData), maxV = Math.max(...waveData);
+  const range = maxV - minV || 1;
+  wCtx.beginPath();
+  wCtx.strokeStyle = '#dc3232'; wCtx.lineWidth = 1.5; wCtx.lineJoin = 'round';
+  for (let i=0; i<waveData.length; i++) {
+    const x = (i/(MAX_WAVE-1)) * w;
+    const y = h - ((waveData[i]-minV)/range)*h*0.8 - h*0.1;
+    i===0 ? wCtx.moveTo(x,y) : wCtx.lineTo(x,y);
+  }
+  wCtx.stroke();
+}
+
+function generateReport() {
+  const avg = Math.round(sumBpm / bpmCount);
+  const min = Math.round(minBpm), max = Math.round(maxBpm);
+  const range = max - min;
+  const ratio = (max / Math.max(min,1)).toFixed(2);
+  const duration = Math.round((Date.now() - startTime) / 1000);
+
+  let zone, zoneColor;
+  if      (avg < 60)  { zone = 'Resting';  zoneColor = '#4488ff'; }
+  else if (avg <= 100){ zone = 'Normal';   zoneColor = '#44cc77'; }
+  else if (avg <= 140){ zone = 'Elevated'; zoneColor = '#ffcc44'; }
+  else                { zone = 'High';     zoneColor = '#dc4444'; }
+
+  document.getElementById('r-avg').textContent = avg;
+  document.getElementById('r-avg').style.color = zoneColor;
+  document.getElementById('r-zone').textContent = zone;
+  document.getElementById('r-zone').style.color = zoneColor;
+  document.getElementById('r-min').textContent = min;
+  document.getElementById('r-max').textContent = max;
+  document.getElementById('r-range').textContent = range + ' BPM';
+  document.getElementById('r-ratio').textContent = ratio + 'x  (' + max + ' \u00F7 ' + min + ')';
+  document.getElementById('r-duration').textContent = duration + 's';
+  document.getElementById('r-readings').textContent = bpmHistory.length + ' samples';
+
+  let rest=0, normal=0, high=0;
+  bpmHistory.forEach(b => { if(b<60) rest++; else if(b<=100) normal++; else high++; });
+  const tot = bpmHistory.length || 1;
+  const rp=Math.round(rest/tot*100), np=Math.round(normal/tot*100), ep=Math.round(high/tot*100);
+  document.getElementById('zone-bar').innerHTML =
+    `<div class="zone-seg" style="flex:${rp||0.1};background:#4488ff" title="Rest ${rp}%"></div>` +
+    `<div class="zone-seg" style="flex:${np||0.1};background:#44cc77" title="Normal ${np}%"></div>` +
+    `<div class="zone-seg" style="flex:${ep||0.1};background:#dc4444" title="High ${ep}%"></div>`;
+
+  let tip = '';
+  if      (avg < 60)  tip = 'Your BPM is in the resting zone. Common in very relaxed or athletic individuals.';
+  else if (avg <= 100) tip = 'Your BPM is in the normal resting range (60-100 BPM). This is healthy.';
+  else if (avg <= 140) tip = 'BPM is slightly elevated. This may be due to recent activity, stress, or caffeine.';
+  else                 tip = 'BPM appears high. If it persists at rest, consider consulting a healthcare professional.';
+  if (range > 30) tip += ' High variability (' + range + ' BPM range) may indicate movement during measurement.';
+  document.getElementById('r-tip').textContent = '\u26A0\uFE0F ' + tip + ' This is not a medical device.';
+
+  document.getElementById('report').style.display = 'block';
+  setTimeout(() => document.getElementById('report').scrollIntoView({ behavior: 'smooth' }), 100);
+}
+
+function installApp() {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(() => { deferredPrompt = null; });
+  }
+}
+
+window.addEventListener('resize', resizeWave);
+
+// PWA service worker registration
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+// PWA install prompt
+let deferredPrompt;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  const bar = document.getElementById('install-bar');
+  if (bar) bar.style.display = 'flex';
+});
+window.addEventListener('appinstalled', () => {
+  const bar = document.getElementById('install-bar');
+  if (bar) bar.style.display = 'none';
+});
+</script>
+</body>
+</html>
